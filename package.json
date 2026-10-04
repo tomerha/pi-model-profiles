@@ -5,13 +5,13 @@
 	"type": "module",
 	"license": "MIT",
 	"author": "claaslange",
-	"homepage": "https://github.com/claaslange/pi-directory-models",
+	"homepage": "https://github.com/tomerha/pi-directory-models",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/claaslange/pi-directory-models.git"
+		"url": "git+https://github.com/tomerha/pi-directory-models.git"
 	},
 	"bugs": {
-		"url": "https://github.com/claaslange/pi-directory-models/issues"
+		"url": "https://github.com/tomerha/pi-directory-models/issues"
 	},
 	"keywords": [
 		"pi-package",
@@ -34,12 +34,10 @@
 		"check": "npm run typecheck && npm run lint"
 	},
 	"peerDependencies": {
-		"@earendil-works/pi-agent-core": "*",
 		"@earendil-works/pi-coding-agent": "*"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^1.9.4",
-		"@earendil-works/pi-agent-core": "^0.78.1",
 		"@earendil-works/pi-coding-agent": "^0.78.1",
 		"@types/node": "^24.5.2",
 		"typescript": "^5.9.2"

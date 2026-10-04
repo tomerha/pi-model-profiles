@@ -41,7 +41,7 @@ Then every pi session started anywhere inside that project tree will switch to t
 - pi with hosted packages under `@earendil-works/*`
 - extension peer deps: `@earendil-works/pi-coding-agent` and `@earendil-works/pi-agent-core`
 
-This extension uses the current session lifecycle API (`session_start` with `event.reason`) and is meant for current hosted pi releases.
+This extension uses the current session lifecycle API (`session_start`) and is meant for current hosted pi releases.
 
 ## Install
 
@@ -60,7 +60,7 @@ pi install /absolute/path/to/pi-directory-models
 ### Git
 
 ```bash
-pi install git:github.com/claaslange/pi-directory-models
+pi install git:github.com/tomerha/pi-directory-models
 ```
 
 ## Package layout
@@ -100,4 +100,4 @@ The published package name is `@claaslange/pi-directory-models`.
 
 - The nearest matching `.pi/settings.json` wins.
 - If `defaultModel` is set without `defaultProvider`, the extension tries to resolve the model by ID from available models.
-- If that model ID is ambiguous across providers, the extension shows a warning and asks you to set `defaultProvider` too.
+- If that model ID is ambiguous across providers, or unavailable, the extension leaves the model unchanged (no warning, no status line).
