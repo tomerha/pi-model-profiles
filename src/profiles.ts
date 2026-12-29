@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -14,11 +12,14 @@ export interface Profile {
 export type Profiles = Map<string, Profile>;
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-export function readProfiles(agentDir: string): Profiles {
-	const file = path.join(agentDir, "model-profiles.json");
-	if (!existsSync(file)) return new Map();
-	const data = JSON.parse(readFileSync(file, "utf8"));
+export function parseProfiles(
+	data: Record<string, Profile> | undefined,
+): Profiles {
 	const profiles: Profiles = new Map();
+	if (data === undefined) return profiles;
+	const key = "modelProfiles.profiles";
+	if (!data || Array.isArray(data) || !Object.keys(data).length)
+		throw new Error(`Expected named profiles in ${key}`);
 	for (const [name, profile] of Object.entries<Profile>(data)) {
 		if (
 			!name.trim() ||
@@ -29,13 +30,11 @@ export function readProfiles(agentDir: string): Profiles {
 			!levels.includes(profile.thinking)
 		) {
 			throw new Error(
-				`Invalid profile '${name}' in ${file}: expected provider, model and thinking`,
+				`Invalid profile '${name}' in ${key}: expected provider, model and thinking`,
 			);
 		}
 		profiles.set(name, profile);
 	}
-	if (!profiles.size || Array.isArray(data))
-		throw new Error(`Expected named profiles in ${file}`);
 	return profiles;
 }
 

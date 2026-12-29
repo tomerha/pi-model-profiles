@@ -8,20 +8,24 @@ Install with `pi install git:github.com/tomerha/pi-model-profiles`.
 
 ## Profiles
 
-Create `~/.pi/agent/model-profiles.json` using provider names and model IDs
-from `pi --list-models`:
+Set `modelProfiles.profiles` in `~/.pi/agent/settings.json` using provider
+names and model IDs from `pi --list-models`:
 
 ```json
 {
-  "work": {
-    "provider": "anthropic",
-    "model": "claude-sonnet-5-5",
-    "thinking": "high"
-  },
-  "personal": {
-    "provider": "openai-codex",
-    "model": "gpt-6.3-astra",
-    "thinking": "medium"
+  "modelProfiles": {
+    "profiles": {
+      "work": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "thinking": "high"
+      },
+      "personal": {
+        "provider": "openai-codex",
+        "model": "gpt-6.3-astra",
+        "thinking": "medium"
+      }
+    }
   }
 }
 ```
@@ -32,8 +36,16 @@ Declining restores the previous model.
 
 ## Directory overrides
 
-Directory rules work without a profiles file. For example, put this in
-`~/work/.pi/settings.json` to select a model throughout `~/work`:
+To use the global `work` profile throughout `~/work`, put this in
+`~/work/.pi/settings.json`:
+
+```json
+{
+  "modelProfiles": { "defaultProfile": "work" }
+}
+```
+
+Alternatively, specify a model directly without defining profiles:
 
 ```json
 {
@@ -43,13 +55,16 @@ Directory rules work without a profiles file. For example, put this in
 }
 ```
 
-The nearest `.pi/settings.json` containing any of these keys wins. Directory
-model rules inherit missing fields from Pi's global settings. A rule with
-only `defaultThinkingLevel` sets the level without skipping the picker.
+The nearest directory with a profile or model wins. Don't combine
+`modelProfiles.defaultProfile` with `defaultProvider` or `defaultModel` in
+one file. Direct model rules inherit missing fields from Pi's global settings.
+
+`defaultThinkingLevel` in the same directory or a closer one overrides the
+thinking level. On its own, it doesn't skip the picker.
 
 ## Which model starts a new session?
 
-1. A directory model takes priority. A conflicting `--profile` stops startup.
+1. A directory profile or model takes priority. A conflicting `--profile` stops startup.
 2. Otherwise, `--profile` selects the named profile.
 3. Otherwise, interactive sessions with profiles show the picker. Without
    profiles or in non-interactive mode, Pi chooses as usual.
@@ -60,13 +75,8 @@ rather than silently selecting another provider.
 ## Resuming a session
 
 By default, the extension leaves existing sessions alone, including provider
-switches. To enable it on resume, add this to `~/.pi/agent/settings.json`:
-
-```json
-{
-  "modelProfiles": { "applyOnResume": true }
-}
-```
+switches. To enable it on resume, set `modelProfiles.applyOnResume` to
+`true` in `~/.pi/agent/settings.json`, alongside `profiles`.
 
 Directory rules and `--profile` still take priority. Otherwise, the picker
 opens only if the current provider and model ID match no profile. A match

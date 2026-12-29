@@ -6,6 +6,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { registerProfiles } from "../src/selection.ts";
@@ -25,9 +26,11 @@ function fixture(
 		available = true,
 		saved = false,
 		applyOnResume,
+		modelProfiles = { profiles, applyOnResume },
 	} = {},
 ) {
-	const root = mkdtempSync(path.resolve(".profiles-test-"));
+	const prefix = path.join(tmpdir(), "profiles-test-");
+	const root = mkdtempSync(prefix);
 	const projectConfig = path.join(root, ".pi");
 	mkdirSync(projectConfig);
 	const files = [];
@@ -41,12 +44,9 @@ function fixture(
 		writeFileSync(file, JSON.stringify(data));
 		files.push(file);
 	}
-	write("model-profiles.json", profiles);
+	write("settings.json", { modelProfiles });
 	if (saved) write("session.jsonl", { type: "session" });
 	if (directory) write(".pi/settings.json", directory);
-	if (applyOnResume !== undefined) {
-		write("settings.json", { modelProfiles: { applyOnResume } });
-	}
 	const events = {};
 	const state = { choices: [], errors: [], stopped: false, switches: 0 };
 	const ctx = {
@@ -110,6 +110,36 @@ const workRule = {
 	defaultModel: "shared-id",
 	defaultThinkingLevel: "low",
 };
+
+const workProfile = { modelProfiles: { defaultProfile: "work" } };
+
+test("directory profile skips the picker and sets thinking", async (t) => {
+	const { start, ctx, state } = fixture(t, { directory: workProfile });
+	await start();
+	assert.deepEqual(state.choices, []);
+	assert.equal(ctx.model.provider, "company");
+	assert.equal(state.thinking, "high");
+});
+
+test("a child thinking override preserves the parent profile", async (t) => {
+	const { start, ctx, state } = fixture(t, { directory: workProfile });
+	const dir = path.join(ctx.cwd, ".pi");
+	mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, "settings.json");
+	writeFileSync(file, JSON.stringify({ defaultThinkingLevel: "low" }));
+	await start();
+	unlinkSync(file);
+	rmdirSync(dir);
+	rmdirSync(ctx.cwd);
+	assert.equal(ctx.model.provider, "company");
+	assert.equal(state.thinking, "low");
+});
+
+test("directory rules work without global profiles", async (t) => {
+	const { start, ctx } = fixture(t, { directory: workRule, modelProfiles: {} });
+	await start();
+	assert.equal(ctx.model.provider, "company");
+});
 
 for (const [reason, applyOnResume] of [
 	["startup", undefined],
@@ -248,6 +278,26 @@ test("a thinking-only rule does not silently choose a provider", async (t) => {
 
 for (const [label, options, error] of [
 	["escape", {}, null],
+	[
+		"invalid profiles",
+		{ modelProfiles: { profiles: null } },
+		/modelProfiles\.profiles/,
+	],
+	[
+		"unknown directory profile",
+		{ directory: { modelProfiles: { defaultProfile: "missing" } } },
+		/Unknown modelProfiles/,
+	],
+	[
+		"mixed directory rule",
+		{ directory: { ...workProfile, defaultModel: "shared-id" } },
+		/conflicts/,
+	],
+	[
+		"different profile flag",
+		{ directory: workProfile, flag: "personal" },
+		/conflicts/,
+	],
 	["unknown name", { flag: "unknown" }, /Unknown/],
 	["unavailable", { flag: "personal", available: false }, /Unavailable/],
 	[

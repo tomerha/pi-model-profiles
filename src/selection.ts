@@ -12,8 +12,8 @@ import {
 import {
 	type Profiles,
 	matchingProfile,
+	parseProfiles,
 	pickProfile,
-	readProfiles,
 } from "./profiles.ts";
 
 // CLI resumes also report "startup". Pi assigns a fresh session a path
@@ -62,18 +62,28 @@ export function registerProfiles(pi: ExtensionAPI, agentDir: string) {
 			if (resumed && global.modelProfiles?.applyOnResume !== true) return;
 
 			ready = false;
-			profiles = readProfiles(agentDir);
+			profiles = parseProfiles(global.modelProfiles?.profiles);
 			const settings = directorySettings(ctx.cwd);
 			const directory = directoryModel(settings, global, ctx);
 			const flag = event.reason === "new" ? undefined : pi.getFlag("profile");
+			const preset = settings.modelProfiles?.defaultProfile;
+			const requested = preset !== undefined ? preset : flag;
 			let name: string | undefined;
-			if (flag !== undefined) {
-				if (typeof flag !== "string" || !profiles.has(flag)) {
+			if (requested !== undefined) {
+				if (typeof requested !== "string" || !profiles.has(requested)) {
+					const source =
+						preset !== undefined ? "modelProfiles.defaultProfile" : "--profile";
+					const choices = [...profiles.keys()].join(", ");
 					throw new Error(
-						`Unknown --profile '${flag}'. Choices: ${[...profiles.keys()].join(", ")}`,
+						`Unknown ${source} '${requested}'. Choices: ${choices}`,
 					);
 				}
-				name = flag;
+				if (flag !== undefined && flag !== requested) {
+					throw new Error(
+						`--profile ${flag} conflicts with directory profile ${requested}`,
+					);
+				}
+				name = requested;
 			} else if (!directory && profiles.size && ctx.mode === "tui") {
 				const current = ctx.model;
 				const keepModel =

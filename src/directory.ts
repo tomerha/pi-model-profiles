@@ -8,7 +8,11 @@ interface Settings {
 	defaultProvider?: string;
 	defaultModel?: string;
 	defaultThinkingLevel?: Profile["thinking"];
-	modelProfiles?: { applyOnResume?: boolean };
+	modelProfiles?: {
+		applyOnResume?: boolean;
+		defaultProfile?: string;
+		profiles?: Record<string, Profile>;
+	};
 }
 
 function settingsAt(file: string): Settings {
@@ -23,18 +27,23 @@ export function globalSettings(agentDir: string): Settings {
 export function directorySettings(cwd: string): Settings {
 	const home = homedir();
 	let dir = path.resolve(cwd);
+	let defaultThinkingLevel: Settings["defaultThinkingLevel"];
 	while (true) {
 		const file = path.join(dir, ".pi", "settings.json");
 		const settings = settingsAt(file);
-		if (
-			settings.defaultProvider ||
-			settings.defaultModel ||
-			settings.defaultThinkingLevel
-		) {
-			return settings;
+		defaultThinkingLevel ??= settings.defaultThinkingLevel;
+		const hasModel =
+			settings.defaultProvider !== undefined ||
+			settings.defaultModel !== undefined;
+		const hasProfile = settings.modelProfiles?.defaultProfile !== undefined;
+		if (hasProfile && hasModel) {
+			throw new Error(
+				`${file}: defaultProfile conflicts with defaultProvider or defaultModel`,
+			);
 		}
+		if (hasProfile || hasModel) return { ...settings, defaultThinkingLevel };
 		const parent = path.dirname(dir);
-		if (dir === home || parent === dir) return {};
+		if (dir === home || parent === dir) return { defaultThinkingLevel };
 		dir = parent;
 	}
 }
