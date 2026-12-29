@@ -1,14 +1,28 @@
+import { existsSync } from "node:fs";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
+	SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import { directoryModel, directorySettings } from "./directory.ts";
+import {
+	directoryModel,
+	directorySettings,
+	globalSettings,
+} from "./directory.ts";
 import {
 	type Profiles,
 	matchingProfile,
 	pickProfile,
 	readProfiles,
 } from "./profiles.ts";
+
+// CLI resumes also report "startup". Pi assigns a fresh session a path
+// but does not create the file until the conversation starts.
+function isResume(event: SessionStartEvent, ctx: ExtensionContext) {
+	if (event.reason !== "startup") return event.reason === "resume";
+	const file = ctx.sessionManager.getSessionFile();
+	return file !== undefined && existsSync(file);
+}
 
 export function registerProfiles(pi: ExtensionAPI, agentDir: string) {
 	pi.registerFlag("profile", {
@@ -17,7 +31,7 @@ export function registerProfiles(pi: ExtensionAPI, agentDir: string) {
 	});
 
 	let profiles: Profiles = new Map();
-	let ready = false;
+	let ready = true;
 
 	// Shutdown can run concurrently with a prompt supplied on the command line.
 	pi.on("input", () => {
@@ -38,13 +52,20 @@ export function registerProfiles(pi: ExtensionAPI, agentDir: string) {
 	}
 
 	pi.on("session_start", async (event, ctx) => {
-		ready = false;
+		profiles.clear();
+		ready = true;
+		if (event.reason === "reload" || event.reason === "fork") return;
+
 		try {
+			const resumed = isResume(event, ctx);
+			const global = globalSettings(agentDir);
+			if (resumed && global.modelProfiles?.applyOnResume !== true) return;
+
+			ready = false;
 			profiles = readProfiles(agentDir);
 			const settings = directorySettings(ctx.cwd);
-			const directory = directoryModel(settings, agentDir, ctx);
-			const flag =
-				event.reason === "startup" ? pi.getFlag("profile") : undefined;
+			const directory = directoryModel(settings, global, ctx);
+			const flag = event.reason === "new" ? undefined : pi.getFlag("profile");
 			let name: string | undefined;
 			if (flag !== undefined) {
 				if (typeof flag !== "string" || !profiles.has(flag)) {
@@ -53,14 +74,16 @@ export function registerProfiles(pi: ExtensionAPI, agentDir: string) {
 					);
 				}
 				name = flag;
-			} else if (
-				!directory &&
-				profiles.size &&
-				ctx.mode === "tui" &&
-				event.reason !== "reload"
-			) {
-				name = await pickProfile(profiles, ctx);
-				if (!name) return stop(ctx);
+			} else if (!directory && profiles.size && ctx.mode === "tui") {
+				const current = ctx.model;
+				const keepModel =
+					resumed &&
+					current &&
+					matchingProfile(profiles, current.provider, current.id);
+				if (!keepModel) {
+					name = await pickProfile(profiles, ctx);
+					if (!name) return stop(ctx);
+				}
 			}
 
 			const profile = name ? profiles.get(name) : undefined;
@@ -91,6 +114,7 @@ export function registerProfiles(pi: ExtensionAPI, agentDir: string) {
 			if (thinking) pi.setThinkingLevel(thinking);
 			ready = true;
 		} catch (error) {
+			ready = false;
 			stop(ctx, error);
 		}
 	});

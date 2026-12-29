@@ -8,11 +8,16 @@ interface Settings {
 	defaultProvider?: string;
 	defaultModel?: string;
 	defaultThinkingLevel?: Profile["thinking"];
+	modelProfiles?: { applyOnResume?: boolean };
 }
 
 function settingsAt(file: string): Settings {
 	if (!existsSync(file)) return {};
 	return JSON.parse(readFileSync(file, "utf8"));
+}
+
+export function globalSettings(agentDir: string): Settings {
+	return settingsAt(path.join(agentDir, "settings.json"));
 }
 
 export function directorySettings(cwd: string): Settings {
@@ -36,11 +41,10 @@ export function directorySettings(cwd: string): Settings {
 
 export function directoryModel(
 	settings: Settings,
-	agentDir: string,
+	global: Settings,
 	ctx: ExtensionContext,
 ) {
 	if (!settings.defaultModel && !settings.defaultProvider) return;
-	const global = settingsAt(path.join(agentDir, "settings.json"));
 	const model = settings.defaultModel ?? global.defaultModel;
 	const provider = settings.defaultProvider ?? global.defaultProvider;
 	if (!model) throw new Error("Directory provider needs a defaultModel");

@@ -17,24 +17,36 @@ const profiles = {
 
 function fixture(
 	t,
-	{ flag, directory, answer, mode = "tui", available = true } = {},
+	{
+		flag,
+		directory,
+		answer,
+		mode = "tui",
+		available = true,
+		saved = false,
+		applyOnResume,
+	} = {},
 ) {
 	const root = mkdtempSync(path.resolve(".profiles-test-"));
-	const config = path.join(root, ".pi");
-	mkdirSync(config);
+	const projectConfig = path.join(root, ".pi");
+	mkdirSync(projectConfig);
 	const files = [];
 	t.after(() => {
 		for (const file of files) unlinkSync(file);
-		rmdirSync(config);
+		rmdirSync(projectConfig);
 		rmdirSync(root);
 	});
 	function write(name, data) {
-		const file = path.join(config, name);
+		const file = path.join(root, name);
 		writeFileSync(file, JSON.stringify(data));
 		files.push(file);
 	}
 	write("model-profiles.json", profiles);
-	if (directory) write("settings.json", directory);
+	if (saved) write("session.jsonl", { type: "session" });
+	if (directory) write(".pi/settings.json", directory);
+	if (applyOnResume !== undefined) {
+		write("settings.json", { modelProfiles: { applyOnResume } });
+	}
 	const events = {};
 	const state = { choices: [], errors: [], stopped: false, switches: 0 };
 	const ctx = {
@@ -42,7 +54,9 @@ function fixture(
 		mode,
 		hasUI: mode === "tui",
 		modelRegistry: { find: (provider, id) => ({ provider, id }) },
-		sessionManager: { getBranch: () => [] },
+		sessionManager: {
+			getSessionFile: () => path.join(root, "session.jsonl"),
+		},
 		shutdown: () => {
 			state.stopped = true;
 		},
@@ -77,7 +91,7 @@ function fixture(
 			return true;
 		},
 	};
-	registerProfiles(pi, config);
+	registerProfiles(pi, root);
 	const start = (reason = "startup") => events.session_start({ reason }, ctx);
 	return { state, ctx, pi, start, input: events.input };
 }
@@ -91,22 +105,131 @@ test("picker selects the exact provider and applies thinking after the model", a
 	assert.equal(input(), undefined);
 });
 
-test("resume marks the last assistant provider even if the startup model differs", async (t) => {
-	const { start, ctx, state } = fixture(t, { answer: 0 });
-	ctx.sessionManager.getBranch = () => [
-		{ type: "message", message: { role: "assistant", provider: "home" } },
-	];
+const workRule = {
+	defaultProvider: "company",
+	defaultModel: "shared-id",
+	defaultThinkingLevel: "low",
+};
+
+for (const [reason, applyOnResume] of [
+	["startup", undefined],
+	["resume", false],
+	["reload", true],
+	["fork", true],
+]) {
+	test(`${reason} with applyOnResume=${applyOnResume} leaves existing sessions alone`, async (t) => {
+		const { start, ctx, pi, state, input } = fixture(t, {
+			saved: true,
+			applyOnResume,
+			flag: "personal",
+			directory: workRule,
+		});
+		const restored = { provider: "other", id: "unknown" };
+		ctx.model = restored;
+		await start(reason);
+		assert.equal(ctx.model, restored);
+		assert.deepEqual(state.choices, []);
+		assert.deepEqual(state.errors, []);
+		assert.equal(state.stopped, false);
+		assert.equal(input(), undefined);
+		await pi.setModel({ provider: "home", id: "shared-id" });
+		assert.equal(state.switches, 0);
+		assert.equal(state.thinking, undefined);
+	});
+}
+
+test("opted-in CLI resume keeps a matching model and its current thinking", async (t) => {
+	const { start, ctx, state, input } = fixture(t, {
+		saved: true,
+		applyOnResume: true,
+	});
+	const restored = { provider: "home", id: "shared-id" };
+	ctx.model = restored;
+	state.thinking = "low";
+	await start();
+	assert.deepEqual(state.choices, []);
+	assert.equal(ctx.model, restored);
+	assert.equal(state.thinking, "low");
+	assert.equal(input(), undefined);
+});
+
+for (const [provider, id] of [
+	["other", "shared-id"],
+	["home", "other-id"],
+]) {
+	test(`opted-in resume prompts for unmatched ${provider}/${id}`, async (t) => {
+		const { start, ctx, state } = fixture(t, {
+			applyOnResume: true,
+			answer: 0,
+		});
+		ctx.model = { provider, id };
+		await start("resume");
+		assert.equal(state.choices.length, 2);
+		assert.equal(ctx.model.provider, "company");
+		assert.equal(state.thinking, "high");
+	});
+}
+
+test("opted-in resume applies a directory rule before checking the restored model", async (t) => {
+	const { start, ctx, state } = fixture(t, {
+		applyOnResume: true,
+		directory: workRule,
+	});
+	ctx.model = { provider: "home", id: "shared-id" };
 	await start("resume");
-	assert.match(state.choices[1], /previous provider/);
+	assert.equal(ctx.model.provider, "company");
+	assert.equal(state.thinking, "low");
+	assert.deepEqual(state.choices, []);
+});
+
+test("opted-in CLI resume honors --profile even when the current model matches", async (t) => {
+	const { start, ctx, state } = fixture(t, {
+		saved: true,
+		applyOnResume: true,
+		flag: "personal",
+	});
+	ctx.model = { provider: "company", id: "shared-id" };
+	await start();
+	assert.equal(ctx.model.provider, "home");
+	assert.equal(state.thinking, "medium");
+	assert.deepEqual(state.choices, []);
+});
+
+test("opted-in resume rejects conflicting directory and flag selections", async (t) => {
+	const { start, state, input } = fixture(t, {
+		saved: true,
+		applyOnResume: true,
+		flag: "personal",
+		directory: workRule,
+	});
+	await start();
+	assert.match(state.errors[0], /conflicts/);
+	assert.deepEqual(input(), { action: "handled" });
+});
+
+test("a new session does not skip the picker when its default matches", async (t) => {
+	const { start, ctx, state } = fixture(t, { applyOnResume: true, answer: 0 });
+	ctx.model = { provider: "home", id: "shared-id" };
+	await start();
+	assert.equal(state.choices.length, 2);
+	assert.equal(ctx.model.provider, "company");
+});
+
+test("/new opens the picker", async (t) => {
+	const { start, state } = fixture(t, { answer: 0 });
+	await start("new");
+	assert.equal(state.choices.length, 2);
+});
+
+test("fresh in-memory startup opens the picker", async (t) => {
+	const { start, state, ctx } = fixture(t, { answer: 0 });
+	ctx.sessionManager.getSessionFile = () => undefined;
+	await start();
+	assert.equal(state.choices.length, 2);
 });
 
 test("directory beats picker and sets its own thinking", async (t) => {
-	const directory = {
-		defaultProvider: "company",
-		defaultModel: "shared-id",
-		defaultThinkingLevel: "low",
-	};
-	const { start, state, ctx } = fixture(t, { directory });
+	const { start, state, ctx } = fixture(t, { directory: workRule });
 	await start();
 	assert.equal(ctx.model.provider, "company");
 	assert.equal(state.thinking, "low");

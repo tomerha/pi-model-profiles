@@ -50,19 +50,9 @@ export function matchingProfile(
 }
 
 export async function pickProfile(profiles: Profiles, ctx: ExtensionContext) {
-	const branch = ctx.sessionManager.getBranch();
-	let previous: string | undefined;
-	for (let i = branch.length - 1; i >= 0; i--) {
-		const entry = branch[i];
-		if (entry.type === "message" && entry.message.role === "assistant") {
-			previous = entry.message.provider;
-			break;
-		}
-	}
 	const choices = new Map<string, string>();
 	for (const [name, profile] of profiles) {
-		const suffix = previous === profile.provider ? " (previous provider)" : "";
-		const label = `${name}   ${profile.provider}/${profile.model}   ${profile.thinking}${suffix}`;
+		const label = `${name}   ${profile.provider}/${profile.model}   ${profile.thinking}`;
 		choices.set(label, name);
 	}
 	const choice = await ctx.ui.select("Choose a model profile", [
