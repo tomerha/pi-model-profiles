@@ -1,7 +1,7 @@
 {
-	"name": "@claaslange/pi-directory-models",
+	"name": "pi-model-profiles",
 	"version": "0.2.0",
-	"description": "pi extension that selects a model from the nearest ancestor .pi/settings.json",
+	"description": "Choose a Pi model and thinking level by directory, named profile, or startup picker",
 	"type": "module",
 	"license": "MIT",
 	"author": "claaslange",
@@ -22,7 +22,7 @@
 		"workspace",
 		"settings"
 	],
-	"files": ["extensions", "README.md", "LICENSE"],
+	"files": ["extensions", "src", "README.md", "LICENSE"],
 	"publishConfig": {
 		"access": "public"
 	},
@@ -31,7 +31,8 @@
 		"lint": "biome check .",
 		"lint:fix": "biome check --write .",
 		"format": "biome format --write .",
-		"check": "npm run typecheck && npm run lint"
+		"test": "node --test test/*.test.mjs",
+		"check": "npm run typecheck && npm run lint && npm test"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-coding-agent": "*"

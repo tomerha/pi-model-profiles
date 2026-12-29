@@ -11,6 +11,12 @@
 		}
 	},
 	"files": {
-		"include": ["extensions/**/*.ts", "package.json", "README.md"]
+		"include": [
+			"extensions/**/*.ts",
+			"src/**/*.ts",
+			"test/**/*.mjs",
+			"package.json",
+			"README.md"
+		]
 	}
 }
