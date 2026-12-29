@@ -5,13 +5,13 @@
 	"type": "module",
 	"license": "MIT",
 	"author": "claaslange",
-	"homepage": "https://github.com/tomerha/pi-directory-models",
+	"homepage": "https://github.com/tomerha/pi-model-profiles",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/tomerha/pi-directory-models.git"
+		"url": "git+https://github.com/tomerha/pi-model-profiles.git"
 	},
 	"bugs": {
-		"url": "https://github.com/tomerha/pi-directory-models/issues"
+		"url": "https://github.com/tomerha/pi-model-profiles/issues"
 	},
 	"keywords": [
 		"pi-package",
