@@ -122,6 +122,32 @@ export function registerProfiles(pi: ExtensionAPI, agentDir: string) {
 				settings.defaultThinkingLevel ??
 				profile?.thinking;
 			if (thinking) pi.setThinkingLevel(thinking);
+			if (
+				event.reason === "startup" &&
+				ctx.mode === "tui" &&
+				flag === undefined &&
+				(!name || preset !== undefined)
+			) {
+				const level = thinking && pi.getThinkingLevel();
+				if (target) {
+					const model = `${target.provider}/${target.model}`;
+					const label = preset ? `profile "${preset}" (${model})` : model;
+					let message = `Applied ${label} from ${settings.file}`;
+					if (level) {
+						const source =
+							settings.thinkingFile ??
+							(directory ? global.file : settings.file);
+						message += `; thinking: ${level}`;
+						if (source !== settings.file) message += ` from ${source}`;
+					}
+					ctx.ui.notify(message, "info");
+				} else if (level) {
+					ctx.ui.notify(
+						`Applied thinking: ${level} from ${settings.thinkingFile}`,
+						"info",
+					);
+				}
+			}
 			ready = true;
 		} catch (error) {
 			ready = false;

@@ -20,6 +20,7 @@ function fixture(
 	t,
 	{
 		flag,
+		defaultThinkingLevel,
 		directory,
 		answer,
 		mode = "tui",
@@ -44,11 +45,17 @@ function fixture(
 		writeFileSync(file, JSON.stringify(data));
 		files.push(file);
 	}
-	write("settings.json", { modelProfiles });
+	write("settings.json", { modelProfiles, defaultThinkingLevel });
 	if (saved) write("session.jsonl", { type: "session" });
 	if (directory) write(".pi/settings.json", directory);
 	const events = {};
-	const state = { choices: [], errors: [], stopped: false, switches: 0 };
+	const state = {
+		choices: [],
+		errors: [],
+		info: [],
+		stopped: false,
+		switches: 0,
+	};
 	const ctx = {
 		cwd: path.join(root, "child"),
 		mode,
@@ -67,6 +74,7 @@ function fixture(
 			},
 			notify: (message, kind) => {
 				if (kind === "error") state.errors.push(message);
+				if (kind === "info") state.info.push(message);
 			},
 			confirm: () => {
 				state.switches++;
@@ -80,6 +88,7 @@ function fixture(
 		on: (name, handler) => {
 			events[name] = handler;
 		},
+		getThinkingLevel: () => state.thinking,
 		setThinkingLevel: (value) => {
 			state.thinking = value;
 		},
@@ -93,7 +102,8 @@ function fixture(
 	};
 	registerProfiles(pi, root);
 	const start = (reason = "startup") => events.session_start({ reason }, ctx);
-	return { state, ctx, pi, start, input: events.input };
+	const rule = path.join(projectConfig, "settings.json");
+	return { state, ctx, pi, start, input: events.input, rule, root };
 }
 
 test("picker selects the exact provider and applies thinking after the model", async (t) => {
@@ -114,15 +124,18 @@ const workRule = {
 const workProfile = { modelProfiles: { defaultProfile: "work" } };
 
 test("directory profile skips the picker and sets thinking", async (t) => {
-	const { start, ctx, state } = fixture(t, { directory: workProfile });
+	const { start, ctx, state, rule } = fixture(t, { directory: workProfile });
 	await start();
+	assert.deepEqual(state.info, [
+		`Applied profile "work" (company/shared-id) from ${rule}; thinking: high`,
+	]);
 	assert.deepEqual(state.choices, []);
 	assert.equal(ctx.model.provider, "company");
 	assert.equal(state.thinking, "high");
 });
 
 test("a child thinking override preserves the parent profile", async (t) => {
-	const { start, ctx, state } = fixture(t, { directory: workProfile });
+	const { start, ctx, state, rule } = fixture(t, { directory: workProfile });
 	const dir = path.join(ctx.cwd, ".pi");
 	mkdirSync(dir, { recursive: true });
 	const file = path.join(dir, "settings.json");
@@ -131,9 +144,48 @@ test("a child thinking override preserves the parent profile", async (t) => {
 	unlinkSync(file);
 	rmdirSync(dir);
 	rmdirSync(ctx.cwd);
+	assert.deepEqual(state.info, [
+		`Applied profile "work" (company/shared-id) from ${rule}; thinking: low from ${file}`,
+	]);
 	assert.equal(ctx.model.provider, "company");
 	assert.equal(state.thinking, "low");
 });
+
+test("a model rule reports global thinking separately", async (t) => {
+	const { start, state, rule, root } = fixture(t, {
+		directory: { ...workRule, defaultThinkingLevel: undefined },
+		defaultThinkingLevel: "medium",
+	});
+	await start();
+	assert.deepEqual(state.info, [
+		`Applied company/shared-id from ${rule}; thinking: medium from ${root}/settings.json`,
+	]);
+});
+
+test("a thinking-only rule reports only the applied level", async (t) => {
+	const { start, state, rule } = fixture(t, {
+		directory: { defaultThinkingLevel: "low" },
+		modelProfiles: {},
+	});
+	await start();
+	assert.deepEqual(state.info, [`Applied thinking: low from ${rule}`]);
+});
+
+for (const [label, options, reason] of [
+	["explicit flag", { directory: workProfile, flag: "work" }],
+	["picker", { answer: 0, directory: { defaultThinkingLevel: "low" } }],
+	["no settings", { modelProfiles: {} }],
+	["print mode", { directory: workRule, mode: "print" }],
+	["new session", { directory: workRule }, "new"],
+	["session switch", { directory: workRule, applyOnResume: true }, "resume"],
+]) {
+	test(`${label}: no automatic startup notice`, async (t) => {
+		const { start, state } = fixture(t, options);
+		await start(reason);
+		assert.equal(state.stopped, false);
+		assert.deepEqual(state.info, []);
+	});
+}
 
 test("directory rules work without global profiles", async (t) => {
 	const { start, ctx } = fixture(t, { directory: workRule, modelProfiles: {} });
@@ -301,6 +353,11 @@ for (const [label, options, error] of [
 	["unknown name", { flag: "unknown" }, /Unknown/],
 	["unavailable", { flag: "personal", available: false }, /Unavailable/],
 	[
+		"unavailable rule",
+		{ directory: workRule, available: false },
+		/Unavailable/,
+	],
+	[
 		"directory conflict",
 		{
 			flag: "personal",
@@ -313,6 +370,7 @@ for (const [label, options, error] of [
 		const { start, ctx, state, input } = fixture(t, options);
 		await start();
 		assert.equal(state.stopped, true);
+		assert.deepEqual(state.info, []);
 		assert.equal(ctx.model, undefined);
 		assert.deepEqual(input(), { action: "handled" });
 		if (error) assert.match(state.errors[0], error);

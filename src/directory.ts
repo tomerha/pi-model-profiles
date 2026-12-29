@@ -20,18 +20,26 @@ function settingsAt(file: string): Settings {
 	return JSON.parse(readFileSync(file, "utf8"));
 }
 
-export function globalSettings(agentDir: string): Settings {
-	return settingsAt(path.join(agentDir, "settings.json"));
+export function globalSettings(agentDir: string) {
+	const file = path.join(agentDir, "settings.json");
+	return { ...settingsAt(file), file };
 }
 
-export function directorySettings(cwd: string): Settings {
+export function directorySettings(cwd: string): Settings & {
+	file?: string;
+	thinkingFile?: string;
+} {
 	const home = homedir();
 	let dir = path.resolve(cwd);
 	let defaultThinkingLevel: Settings["defaultThinkingLevel"];
+	let thinkingFile: string | undefined;
 	while (true) {
 		const file = path.join(dir, ".pi", "settings.json");
 		const settings = settingsAt(file);
-		defaultThinkingLevel ??= settings.defaultThinkingLevel;
+		if (!defaultThinkingLevel && settings.defaultThinkingLevel) {
+			defaultThinkingLevel = settings.defaultThinkingLevel;
+			thinkingFile = file;
+		}
 		const hasModel =
 			settings.defaultProvider !== undefined ||
 			settings.defaultModel !== undefined;
@@ -41,9 +49,13 @@ export function directorySettings(cwd: string): Settings {
 				`${file}: defaultProfile conflicts with defaultProvider or defaultModel`,
 			);
 		}
-		if (hasProfile || hasModel) return { ...settings, defaultThinkingLevel };
+		if (hasProfile || hasModel) {
+			return { ...settings, file, defaultThinkingLevel, thinkingFile };
+		}
 		const parent = path.dirname(dir);
-		if (dir === home || parent === dir) return { defaultThinkingLevel };
+		if (dir === home || parent === dir) {
+			return { defaultThinkingLevel, thinkingFile };
+		}
 		dir = parent;
 	}
 }
